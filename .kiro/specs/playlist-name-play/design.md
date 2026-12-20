@@ -6,7 +6,8 @@
 
 ### 設計判断
 
-- **単一ファイル構成を維持**: プロジェクトの設計方針に従い、`ytm` ファイル内に名前解決ロジックを追加する
+- **`cli.py` への集約を維持**: プロジェクトの設計方針に従い、`src/ytm/cli.py` 内に名前解決ロジックを追加する
+- **出力メッセージは英語**: 文字化け防止のため、stderr への出力は英語・ASCII のみとする
 - **既存の `fetch_all_playlists` を再利用**: `playlists` サブコマンドで使用している API 呼び出しロジックをそのまま活用する
 - **既存の `to_shell_varname` を再利用**: シェル変数名への変換ロジックは既に実装済み
 
@@ -38,7 +39,7 @@ flowchart TD
 
 ## Components and Interfaces
 
-### 新規関数
+### 関数
 
 #### `resolve_playlist_id(name: str) -> str`
 
@@ -78,25 +79,26 @@ def resolve_playlist_id(name: str) -> str:
 
     # 5. 一致なし → エラー
     _print_no_match_error(name, playlists)
-    sys.exit(1)
 ```
+
+`_print_no_match_error` が内部で `sys.exit(1)` するため、`resolve_playlist_id` 側では終了処理を書かない。
 
 #### `_print_resolved(playlist: dict) -> None`
 
 解決されたプレイリスト情報を stderr に表示する。
 
 ```
-🎵 プレイリスト解決: "タイトル" (ID)
+Resolved playlist: "タイトル" (ID)
 ```
 
-#### `_print_no_match_error(name: str, playlists: list[dict]) -> None`
+#### `_print_no_match_error(name: str, playlists: list) -> None`
 
-一致しなかった場合のエラーメッセージと利用可能なプレイリスト一覧を stderr に表示する。
+一致しなかった場合のエラーメッセージと利用可能なプレイリスト一覧を stderr に表示し、`sys.exit(1)` で終了する。
 
 ```
-エラー: "name" に一致するプレイリストが見つかりません。
+Error: no playlist matches "name".
 
-利用可能なプレイリスト:
+Available playlists:
   VARNAME                                  元タイトル
   ...
 ```
@@ -105,13 +107,13 @@ def resolve_playlist_id(name: str) -> str:
 
 #### `cmd_play(args)`
 
-- `args.playlist_id` を `resolve_playlist_id` に渡して解決済み ID を取得
-- 以降の処理は変更なし
+- `args.playlist` を `resolve_playlist_id` に渡して解決済み ID を取得
+- 以降の処理（依存確認、情報表示、mpv 起動）は変更なし。なお実装上は `_check_dependencies` や `_build_mpv_cmd` などの小さな関数に分割されている
 
 #### `argparse` 定義
 
 - `play` サブコマンドの引数名を `playlist_id` から `playlist` に変更
-- ヘルプ文を更新: プレイリスト ID またはプレイリスト名を受け付ける旨を記載
+- ヘルプ文を更新: プレイリスト ID またはプレイリスト名（Shell_Varname 形式または元タイトル）を受け付ける旨を英語で記載
 
 ## Data Models
 
@@ -175,7 +177,7 @@ def resolve_playlist_id(name: str) -> str:
 | API 呼び出し失敗（HTTP エラー） | 既存の `youtube_api_get` のエラーハンドリングがそのまま適用される。エラー詳細を stderr に表示し `sys.exit(1)` |
 | ネットワークエラー | 既存の `youtube_api_get` のエラーハンドリングがそのまま適用される。ネットワークエラーの旨を stderr に表示し `sys.exit(1)` |
 | 一致するプレイリストなし | 利用可能なプレイリスト名一覧をエラーメッセージとともに stderr に表示し `sys.exit(1)` |
-| プレイリストが 0 件 | 「プレイリストが見つかりません」のエラーを stderr に表示し `sys.exit(1)` |
+| プレイリストが 0 件 | 一致なしと同じ扱い。`Available playlists:` の一覧が空のままエラーを stderr に表示し `sys.exit(1)` |
 
 ### 設計判断: API エラーハンドリングの再利用
 
@@ -188,7 +190,7 @@ def resolve_playlist_id(name: str) -> str:
 - **pytest**: ユニットテスト・プロパティテスト共通のテストランナー
 - **Hypothesis**: Python 向けプロパティベーステストライブラリ
 
-> 注: 現在テストフレームワークは未導入のため、pytest と hypothesis を開発依存として追加する。`ytm` は単一ファイルのため、テストファイルはプロジェクトルートに `test_ytm.py` として配置する。
+> 注: pytest と hypothesis は開発依存として `requirements.txt` で管理する。テストファイルは `tests/test_ytm.py` に置き、`from ytm import cli` / `from ytm.cli import ...` で対象を読み込む。`pip install -e .` 済みであることが前提。
 
 ### プロパティベーステスト
 
@@ -197,7 +199,7 @@ def resolve_playlist_id(name: str) -> str:
 - 最低 100 イテレーション/プロパティ
 - 各テストにプロパティ番号をコメントで記載
 - タグ形式: **Feature: playlist-name-play, Property {番号}: {プロパティ名}**
-- `fetch_all_playlists` は `unittest.mock.patch` でモックし、API 呼び出しを回避
+- `fetch_all_playlists` などは `unittest.mock.patch.object(cli, ...)` でモックし、API 呼び出しを回避
 
 ### ユニットテスト（例示ベース）
 
@@ -205,20 +207,20 @@ def resolve_playlist_id(name: str) -> str:
 |-----------|-----------|
 | API エラー時の終了 | `fetch_all_playlists` が HTTPError を投げた場合に `sys.exit(1)` |
 | ネットワークエラー時の終了 | `fetch_all_playlists` が URLError を投げた場合に `sys.exit(1)` |
-| ヘルプ文の更新確認 | `play` サブコマンドのヘルプにプレイリスト名の記述が含まれること |
+| ヘルプ文の更新確認 | `python3 -m ytm.cli play --help` の出力に `playlist name` / `Shell_Varname` / `original title` のいずれかが含まれること |
 
 ### テスト構成
 
 ```
 /
-├── ytm                  # 本体（変更対象）
-├── test_ytm.py          # テストファイル（新規作成）
+├── src/ytm/cli.py       # 本体（変更対象）
+├── tests/test_ytm.py    # テストファイル
 └── ...
 ```
 
 ### テスト実行
 
 ```bash
-pip install pytest hypothesis
-pytest test_ytm.py -v
+pip install -r requirements.txt
+python3 -m pytest tests/ -v
 ```

@@ -13,14 +13,14 @@ python3 -m build
 
 `dist/` に以下が生成される:
 
-- `ytm-1.0.0-py3-none-any.whl` — wheel パッケージ
-- `ytm-1.0.0.tar.gz` — ソース配布物
+- `ytm-<バージョン>-py3-none-any.whl` — wheel パッケージ
+- `ytm-<バージョン>.tar.gz` — ソース配布物
 
 ## インストール
 
 ```bash
 # wheel から
-pip install dist/ytm-1.0.0-py3-none-any.whl
+pip install dist/ytm-<バージョン>-py3-none-any.whl
 
 # 開発用（editable install）
 pip install -e .
@@ -44,4 +44,6 @@ python3 -m pytest tests/ -v
 | ビルドバックエンド | hatchling              |
 | ソースコード       | `src/ytm/`             |
 | エントリポイント   | `ytm = "ytm.cli:main"` |
+| バージョン         | `src/ytm/__init__.py` の `__version__`（`dynamic = ["version"]`） |
 | 出力先             | `dist/`（デフォルト）  |
+

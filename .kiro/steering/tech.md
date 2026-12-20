@@ -50,6 +50,9 @@
 # 開発用インストール（ytm コマンドが PATH に追加される）
 pip install -e .
 
+# 開発用の依存をまとめてインストール（editable install・pytest・hypothesis・build）
+pip install -r requirements.txt
+
 # プレイリスト一覧を表示
 ytm playlists
 
@@ -67,4 +70,4 @@ python3 -m pytest tests/ -v
 
 - ビルド: `pyproject.toml`（ビルドバックエンド hatchling）。`python3 -m build` で `dist/` に wheel と sdist を生成（詳細は `BUILD.md`）
 - テスト: pytest + hypothesis（`tests/test_ytm.py`）。`pyproject.toml` の `testpaths = ["tests"]`
-- 実行時の pip パッケージ依存なし（標準ライブラリのみ）。pytest / hypothesis は開発時のみで、`pyproject.toml` には宣言していない
+- 実行時の pip パッケージ依存なし（標準ライブラリのみ）。pytest / hypothesis / build は開発時のみで、`pyproject.toml` には宣言せず `requirements.txt` で管理する

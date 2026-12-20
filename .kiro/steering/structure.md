@@ -13,7 +13,8 @@
 │   ├── test_ytm.py            # 旧単一ファイル版のテスト
 │   ├── mpvy                   # 旧Bashスクリプト
 │   └── lsytmplylst            # 旧Bashスクリプト
-├── pyproject.toml             # ビルド設定（hatchling）・バージョン・エントリポイント
+├── pyproject.toml             # ビルド設定（hatchling）・エントリポイント
+├── requirements.txt           # 開発用依存（editable install・pytest・hypothesis・build）
 ├── dist/                      # ビルド成果物（git 管理外）
 ├── BUILD.md                   # ビルド・テスト手順
 ├── USAGE.md                   # 使い方ガイド
@@ -27,7 +28,7 @@
 
 - **CLI 実装は `cli.py` に集約**: パッケージ `src/ytm/` 配下だが、実装ロジックは `cli.py` 1ファイルに置き、それ以上モジュール分割しない
 - **エントリポイント**: `pyproject.toml` の `[project.scripts]` で `ytm = "ytm.cli:main"`。インストールして `ytm` コマンドとして実行する
-- **バージョン管理**: `pyproject.toml` の `version` と `src/ytm/__init__.py` の `__version__` を同じ値に保つ
+- **バージョン管理**: バージョンは `src/ytm/__init__.py` の `__version__` のみで定義する。`pyproject.toml` は `dynamic = ["version"]` と `[tool.hatch.version]` でこの値を参照する（二重管理しない）
 - **サブコマンド形式**: `argparse` の `add_subparsers` で `playlists` / `play` を統合
 - **外部コマンドは subprocess 経由**: mpv / yt-dlp は Python で代替しない
 

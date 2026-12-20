@@ -236,11 +236,8 @@ def resolve_playlist_id(name: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def cmd_play(args: argparse.Namespace) -> None:
-    # プレイリスト名/IDを解決
-    playlist_id = resolve_playlist_id(args.playlist)
-
-    # 依存コマンドの存在確認
+def _check_dependencies() -> None:
+    """yt-dlp / mpv が PATH に存在するか確認する。無ければエラー終了"""
     for cmd in ("yt-dlp", "mpv"):
         if not shutil.which(cmd):
             print(
@@ -249,66 +246,76 @@ def cmd_play(args: argparse.Namespace) -> None:
             )
             sys.exit(1)
 
-    _check_ytdlp_version()
 
-    playlist_url = f"https://www.youtube.com/playlist?list={playlist_id}"
-    cookies = _cookies_args()
+def _print_playlist_entries(dump_json: str) -> None:
+    """yt-dlp --dump-json の出力（1行1動画）から動画一覧を表示する"""
+    total = 0
+    unavailable = 0
+    for line in dump_json.strip().splitlines():
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        idx = entry.get("playlist_index", "?")
+        title = entry.get("title", "(unknown)")
+        total += 1
+        if title in ("[Deleted video]", "[Private video]"):
+            unavailable += 1
+            print(f"  [{idx}] {title} (skipped)")
+        else:
+            print(f"  [{idx}] {title}")
+    if unavailable:
+        print(f"\n  Note: {unavailable}/{total} videos are unavailable")
 
-    # プレイリスト情報を表示
+
+def _print_fetch_error(stderr_msg: str) -> None:
+    """プレイリスト情報の取得失敗時の警告を stderr に表示する"""
+    if "Sign in" in stderr_msg or "bot" in stderr_msg:
+        print(
+            "WARNING: YouTube bot detection was triggered.\n"
+            "  What to do:\n"
+            "  1. Update yt-dlp: pip install -U yt-dlp\n"
+            "  2. Use browser cookies:\n"
+            f"     yt-dlp --cookies-from-browser chrome --cookies {COOKIES_PATH}\n"
+            f"     (cookies are saved to {COOKIES_PATH})",
+            file=sys.stderr,
+        )
+    else:
+        print(
+            f"WARNING: failed to fetch playlist info.\n{stderr_msg}",
+            file=sys.stderr,
+        )
+
+
+def _show_playlist_info(playlist_url: str, cookies: list[str]) -> None:
+    """yt-dlp でプレイリストの動画一覧を取得して表示する。失敗しても再生は続行する"""
     print("Fetching playlist info...")
     try:
         yt_cmd = ["yt-dlp", "--flat-playlist", "--dump-json"] + cookies + [playlist_url]
         result = subprocess.run(yt_cmd, capture_output=True, text=True, timeout=120)
         if result.returncode == 0:
-            total = 0
-            unavailable = 0
-            for line in result.stdout.strip().splitlines():
-                try:
-                    entry = json.loads(line)
-                    idx = entry.get("playlist_index", "?")
-                    title = entry.get("title", "(unknown)")
-                    total += 1
-                    if title in ("[Deleted video]", "[Private video]"):
-                        unavailable += 1
-                        print(f"  [{idx}] {title} (skipped)")
-                    else:
-                        print(f"  [{idx}] {title}")
-                except json.JSONDecodeError:
-                    continue
-            if unavailable:
-                print(f"\n  Note: {unavailable}/{total} videos are unavailable")
+            _print_playlist_entries(result.stdout)
         else:
-            stderr_msg = result.stderr.strip()
-            if "Sign in" in stderr_msg or "bot" in stderr_msg:
-                print(
-                    "WARNING: YouTube bot detection was triggered.\n"
-                    "  What to do:\n"
-                    "  1. Update yt-dlp: pip install -U yt-dlp\n"
-                    "  2. Use browser cookies:\n"
-                    f"     yt-dlp --cookies-from-browser chrome --cookies {COOKIES_PATH}\n"
-                    f"     (cookies are saved to {COOKIES_PATH})",
-                    file=sys.stderr,
-                )
-            else:
-                print(
-                    f"WARNING: failed to fetch playlist info.\n{stderr_msg}",
-                    file=sys.stderr,
-                )
+            _print_fetch_error(result.stderr.strip())
     except subprocess.TimeoutExpired:
         print("WARNING: fetching playlist info timed out.", file=sys.stderr)
 
-    # mpv で再生
-    print("\nPlaying... press q to stop")
+
+def _make_log_file() -> Path:
+    """mpv のログファイルのパスを返す。~/log が無ければ作成する"""
     log_dir = Path.home() / "log"
     log_dir.mkdir(exist_ok=True)
-    log_file = log_dir / f"mpv_{datetime.now():%Y%m%d_%H%M}.log"
+    return log_dir / f"mpv_{datetime.now():%Y%m%d_%H%M}.log"
 
+
+def _build_mpv_cmd(playlist_url: str, cookies: list[str], log_file: Path) -> list[str]:
+    """mpv の起動コマンドを組み立てる"""
     # mpv に渡す ytdl_hook 用のクッキー設定
     ytdl_raw_options_parts = []
     if cookies:
         ytdl_raw_options_parts.append(f"cookies={COOKIES_PATH}")
 
-    mpv_cmd = [
+    return [
         "mpv",
         f"--log-file={log_file}",
         "--no-config",
@@ -324,7 +331,26 @@ def cmd_play(args: argparse.Namespace) -> None:
         "--term-playing-msg=Title: ${media-title}",
         playlist_url,
     ]
-    subprocess.run(mpv_cmd)
+
+
+def cmd_play(args: argparse.Namespace) -> None:
+    # プレイリスト名/IDを解決
+    playlist_id = resolve_playlist_id(args.playlist)
+
+    # 依存コマンドの存在確認
+    _check_dependencies()
+    _check_ytdlp_version()
+
+    playlist_url = f"https://www.youtube.com/playlist?list={playlist_id}"
+    cookies = _cookies_args()
+
+    # プレイリスト情報を表示
+    _show_playlist_info(playlist_url, cookies)
+
+    # mpv で再生
+    print("\nPlaying... press q to stop")
+    log_file = _make_log_file()
+    subprocess.run(_build_mpv_cmd(playlist_url, cookies, log_file))
 
 
 # ---------------------------------------------------------------------------
